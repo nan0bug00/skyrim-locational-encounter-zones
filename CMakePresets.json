@@ -10,7 +10,7 @@
 			"name": "common",
 			"hidden": true,
 			"cacheVariables": {
-				"SKSE_SUPPORT_XBYAK": "ON"
+				"SKSE_SUPPORT_XBYAK": "OFF"
 			},
 			"binaryDir": "${sourceDir}/build"
 		},
@@ -22,10 +22,6 @@
 					"type": "STRING",
 					"value": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
 				},
-				"VCPKG_OVERLAY_PORTS": {
-					"type": "STRING",
-					"value": "${sourceDir}/cmake/ports/"
-				  },
 				"VCPKG_TARGET_TRIPLET": "x64-windows-static-md"
 			}
 		},

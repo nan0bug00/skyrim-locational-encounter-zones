@@ -14,7 +14,7 @@ void LocationalEncounterZones::InstallHooks()
 RE::BGSEncounterZone* LocationalEncounterZones::hk_GetEncounterZone(RE::TESObjectREFR* This)
 {
 	auto ret = (ptrGetEncounterZone)(This);
-	if (!ret)
+	if (!ret && This)
 	{
 		return GetSingleton()->GetEncounterZone(This);
 	}
@@ -59,74 +59,101 @@ void LocationalEncounterZones::CacheEncounterZones()
 		}
 	}
 	logger::info("Finished caching\n\n");
-	dataLoaded = true;
+	dataLoaded.store(true, std::memory_order_release);
 }
 
 RE::BGSEncounterZone* LocationalEncounterZones::GetEncounterZone(RE::TESObjectREFR* This)
 {
-	std::lock_guard<std::shared_mutex> lk(dataLock);
-	if (dataLoaded)
+	if (!dataLoaded.load(std::memory_order_acquire))
 	{
-		if (This->As<RE::Actor>())
+		return nullptr;
+	}
+
+	if (!This || This->IsDeleted() || This->IsDestroyed() ||
+		(This->GetFormFlags() & RE::TESForm::RecordFlags::kStillLoading) != 0)
+	{
+		return nullptr;
+	}
+
+	if (!This->As<RE::Actor>())
+	{
+		return nullptr;
+	}
+
+	auto cell = This->GetParentCell();
+	if (!cell)
+	{
+		return nullptr;
+	}
+
+	bool enableLog = false;
+	{
+		std::unique_lock<std::shared_mutex> lk(dataLock);
+		enableLog = loggedForms.insert(This->GetFormID()).second;
+	}
+
+	if (enableLog) {
+		auto        base = This->GetBaseObject();
+		const char* name = (base && !base->IsDeleted() &&
+							(base->GetFormFlags() & RE::TESForm::RecordFlags::kStillLoading) == 0) ?
+		                       This->GetName() :
+		                       nullptr;
+		if (name && name[0] != '\0')
 		{
-			bool enableLog = !loggedForms.contains(This->GetFormID());
+			logger::info("\nActor {} ({:X})", name, This->GetFormID());
+		}
+		else {
+			logger::info("\nActor {:X}", This->GetFormID());
+		}
+		if (cell->IsInteriorCell())
+		{
+			logger::info("In interior cell");
+		}
+	}
 
-			if (enableLog)
+	if (auto location = This->GetCurrentLocation())
+	{
+		if (enableLog) {
+			if (auto name = location->GetName())
 			{
-				loggedForms.insert(This->GetFormID());
-			}
-
-			if (enableLog) {
-				if (auto name = This->GetName())
-				{
-					logger::info("\nActor {} ({:X})", name, This->GetFormID());
-				}
-				else {
-					logger::info("\nActor {:X}", This->GetFormID());
-				}
-				if (auto cell = This->GetParentCell())
-				{
-					if (cell->IsInteriorCell())
-					{
-						logger::info("In interior cell");
-					}
-				}
-			}
-
-			if (auto location = This->GetCurrentLocation())
-			{
-				if (enableLog) {
-					if (auto name = location->GetName())
-					{
-						logger::info("	Has location {}", name);
-					}
-					else {
-						logger::info("	Has location (unnamed)");
-					}
-				}
-				auto it = locationToEncounterZoneMap.find(location);
-				if (it != locationToEncounterZoneMap.end())
-				{
-					if (enableLog){
-						logger::info("		Found encounter zone for location, returning");
-					}
-					return (*it).second;
-				}
-				else {
-					if (enableLog) {
-						logger::info("		Could not find encounter zone for location");
-					}
-				}
+				logger::info("	Has location {}", name);
 			}
 			else {
-				if (enableLog) {
-					logger::info("	Has no location");
-				}
-			}
-			if (enableLog) {
-				logger::info("Returning nothing");
+				logger::info("	Has location (unnamed)");
 			}
 		}
+
+		RE::BGSEncounterZone* zone = nullptr;
+		{
+			std::shared_lock<std::shared_mutex> lk(dataLock);
+			auto                                it = locationToEncounterZoneMap.find(location);
+			if (it != locationToEncounterZoneMap.end())
+			{
+				zone = it->second;
+			}
+		}
+
+		if (zone)
+		{
+			if (enableLog) {
+				logger::info("		Found encounter zone for location, returning");
+			}
+			return zone;
+		}
+		else {
+			if (enableLog) {
+				logger::info("		Could not find encounter zone for location");
+			}
+		}
+	}
+	else {
+		if (enableLog) {
+			logger::info("	Has no location");
+		}
+	}
+
+	if (enableLog) {
+		logger::info("Returning nothing");
 	}
 	return nullptr;
 }

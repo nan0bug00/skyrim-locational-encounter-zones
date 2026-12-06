@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <shared_mutex>
 
 constexpr auto steamAppID = "72850";
@@ -18,7 +19,7 @@ public:
 	static RE::BGSEncounterZone* hk_GetEncounterZone(RE::TESObjectREFR* This);
 
 	std::shared_mutex dataLock;
-	bool dataLoaded = false;
+	std::atomic<bool> dataLoaded{ false };
 	std::map<void*, RE::BGSEncounterZone*> locationToEncounterZoneMap;
 	std::set<RE::FormID> loggedForms;
 
